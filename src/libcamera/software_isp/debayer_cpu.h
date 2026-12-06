@@ -21,6 +21,7 @@
 #include <libcamera/camera_manager.h>
 
 #include "libcamera/internal/bayer_format.h"
+#include "libcamera/internal/mapped_framebuffer.h"
 #include "libcamera/internal/software_isp/debayer_params.h"
 #include "libcamera/internal/software_isp/swstats_cpu.h"
 
@@ -155,6 +156,9 @@ private:
 	debayerFn debayer3_;
 	Rectangle window_;
 	std::unique_ptr<SwStatsCpu> stats_;
+	/* Enough for the buffers of the input and the output stream */
+	MappedFrameBufferCache inputMaps_{ MappedFrameBuffer::MapFlag::Read, 16 };
+	MappedFrameBufferCache outputMaps_{ MappedFrameBuffer::MapFlag::Write, 16 };
 	unsigned int xShift_; /* Offset of 0/1 applied to window_.x */
 
 	static constexpr unsigned int kMinThreads = 1;

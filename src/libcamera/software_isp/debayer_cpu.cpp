@@ -1062,9 +1062,9 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
 	metadata.sequence = input->metadata().sequence;
 	metadata.timestamp = input->metadata().timestamp;
 
-	MappedFrameBuffer in(input, MappedFrameBuffer::MapFlag::Read);
-	MappedFrameBuffer out(output, MappedFrameBuffer::MapFlag::Write);
-	if (!in.isValid() || !out.isValid()) {
+	const MappedFrameBuffer *in = inputMaps_.map(input);
+	const MappedFrameBuffer *out = outputMaps_.map(output);
+	if (!in || !out) {
 		LOG(Debayer, Error) << "mmap-ing buffer(s) failed";
 		metadata.status = FrameMetadata::FrameError;
 		return;
@@ -1079,7 +1079,7 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
 	for (auto &thread : threads_)
 		thread->invokeMethod(&DebayerCpuThread::process,
 				     ConnectionTypeQueued, frame,
-				     in.planes()[0].data(), out.planes()[0].data());
+				     in->planes()[0].data(), out->planes()[0].data());
 
 	{
 		MutexLocker locker(workPendingMutex_);
@@ -1088,7 +1088,7 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
 		});
 	}
 
-	metadata.planes()[0].bytesused = out.planes()[0].size();
+	metadata.planes()[0].bytesused = out->planes()[0].size();
 
 	dmaSyncers.clear();
 
@@ -1120,6 +1120,9 @@ void DebayerCpu::stop()
 
 	for (auto &thread : threads_)
 		thread->wait();
+
+	inputMaps_.clear();
+	outputMaps_.clear();
 }
 
 SizeRange DebayerCpu::sizes(PixelFormat inputFormat, const Size &inputSize)
