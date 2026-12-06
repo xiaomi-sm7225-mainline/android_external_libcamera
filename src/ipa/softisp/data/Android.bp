@@ -1,0 +1,11 @@
+//
+// SPDX-FileCopyrightText: The LineageOS Project
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+
+prebuilt_etc {
+    name: "libcamera-ipa_softisp_data",
+    relative_install_path: "libcamera/ipa/softisp",
+    srcs: ["uncalibrated.yaml"],
+    installable: false,
+}

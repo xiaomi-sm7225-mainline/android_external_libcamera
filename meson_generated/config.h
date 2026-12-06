@@ -19,13 +19,12 @@
 
 #define HAVE_POSIX_IOCTL 1
 
-#define IPA_CONFIG_DIR "/vendor/etc/libcamera/ipa:/usr/local/share/libcamera/ipa"
+#define IPA_CONFIG_DIR "/vendor/etc/libcamera/ipa"
 
-#define IPA_MODULE_DIR "/usr/local/lib/libcamera/ipa"
+#define IPA_MODULE_DIR "/vendor/lib64/libcamera/ipa"
 
-#define IPA_PROXY_DIR "/usr/local/libexec/libcamera"
+#define IPA_PROXY_DIR "/vendor/libexec/libcamera"
 
-#define LIBCAMERA_DATA_DIR "/usr/local/share/libcamera"
+#define LIBCAMERA_DATA_DIR "/vendor/share/libcamera"
 
 #define LIBCAMERA_SYSCONF_DIR "/vendor/etc/libcamera"
-

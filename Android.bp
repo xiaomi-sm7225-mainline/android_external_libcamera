@@ -23,7 +23,7 @@ cc_library_shared {
     name: "libcamera",
     srcs: [
         "meson_generated/src/libcamera/*.cpp",
-        "meson_generated/src/libcamera/proxy/raspberrypi_ipa_proxy.cpp",
+        "meson_generated/src/libcamera/proxy/softisp_ipa_proxy.cpp",
         "src/libcamera/bayer_format.cpp",
         "src/libcamera/byte_stream_buffer.cpp",
         "src/libcamera/camera.cpp",
@@ -63,9 +63,7 @@ cc_library_shared {
         "src/libcamera/media_object.cpp",
         "src/libcamera/media_pipeline.cpp",
         "src/libcamera/orientation.cpp",
-        "src/libcamera/pipeline/rpi/common/*.cpp",
-        "src/libcamera/pipeline/rpi/pisp/pisp.cpp",
-        "src/libcamera/pipeline/rpi/vc4/vc4.cpp",
+        "src/libcamera/pipeline/simple/simple.cpp",
         "src/libcamera/pipeline_handler.cpp",
         "src/libcamera/pixel_format.cpp",
         "src/libcamera/process.cpp",
@@ -73,6 +71,11 @@ cc_library_shared {
         "src/libcamera/request.cpp",
         "src/libcamera/sensor/*.cpp",
         "src/libcamera/shared_mem_object.cpp",
+        "src/libcamera/software_isp/benchmark.cpp",
+        "src/libcamera/software_isp/debayer.cpp",
+        "src/libcamera/software_isp/debayer_cpu.cpp",
+        "src/libcamera/software_isp/software_isp.cpp",
+        "src/libcamera/software_isp/swstats_cpu.cpp",
         "src/libcamera/source_paths.cpp",
         "src/libcamera/stream.cpp",
         "src/libcamera/sysfs.cpp",
@@ -94,10 +97,7 @@ cc_library_shared {
         "-Wthread-safety",
         "-std=c++20",
     ],
-    shared_libs: [
-        "libcamera-base",
-        "libpisp",
-    ],
+    shared_libs: ["libcamera-base"],
     static_libs: ["libyaml"],
     local_include_dirs: [
         "include",
@@ -111,7 +111,6 @@ cc_library_shared {
         "src/libcamera",
     ],
     soc_specific: true,
-    header_libs: ["libpisp_headers"],
     defaults: ["libcamera-rpi-defaults"],
 }
 
@@ -137,8 +136,12 @@ cc_library_shared {
 }
 
 cc_library_shared {
-    name: "ipa_rpi_vc4",
-    srcs: ["src/ipa/rpi/vc4/vc4.cpp"],
+    name: "ipa_softisp",
+    srcs: [
+        "src/ipa/softisp/algorithms/*.cpp",
+        "src/ipa/softisp/ipa_context.cpp",
+        "src/ipa/softisp/softisp.cpp",
+    ],
     cflags: [
         "-DLIBCAMERA_BASE_PRIVATE",
         "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
@@ -152,114 +155,16 @@ cc_library_shared {
         "libcamera-base",
     ],
     static_libs: ["libcamera-rpi_src_ipa_libipa_libipa_a"],
-    whole_static_libs: [
-        "libcamera-rpi_src_ipa_rpi_cam_helper_librpi_ipa_cam_helper_a",
-        "libcamera-rpi_src_ipa_rpi_common_librpi_ipa_common_a",
-        "libcamera-rpi_src_ipa_rpi_controller_librpi_ipa_controller_a",
-    ],
     local_include_dirs: [
         "include",
         "meson_generated/include",
         "meson_generated/include/libcamera",
         "meson_generated/include/libcamera/ipa",
         "src/ipa",
-        "src/ipa/rpi",
-        "src/ipa/rpi/vc4",
+        "src/ipa/softisp",
     ],
     soc_specific: true,
     relative_install_path: "libcamera/ipa",
-    defaults: ["libcamera-rpi-defaults"],
-}
-
-cc_library_static {
-    name: "libcamera-rpi_src_ipa_rpi_controller_librpi_ipa_controller_a",
-    srcs: [
-        "src/ipa/rpi/controller/*.cpp",
-        "src/ipa/rpi/controller/rpi/af.cpp",
-        "src/ipa/rpi/controller/rpi/agc.cpp",
-        "src/ipa/rpi/controller/rpi/agc_channel.cpp",
-        "src/ipa/rpi/controller/rpi/alsc.cpp",
-        "src/ipa/rpi/controller/rpi/awb.cpp",
-        "src/ipa/rpi/controller/rpi/awb_bayes.cpp",
-        "src/ipa/rpi/controller/rpi/black_level.cpp",
-        "src/ipa/rpi/controller/rpi/cac.cpp",
-        "src/ipa/rpi/controller/rpi/ccm.cpp",
-        "src/ipa/rpi/controller/rpi/contrast.cpp",
-        "src/ipa/rpi/controller/rpi/decompand.cpp",
-        "src/ipa/rpi/controller/rpi/denoise.cpp",
-        "src/ipa/rpi/controller/rpi/dpc.cpp",
-        "src/ipa/rpi/controller/rpi/geq.cpp",
-        "src/ipa/rpi/controller/rpi/hdr.cpp",
-        "src/ipa/rpi/controller/rpi/lux.cpp",
-        "src/ipa/rpi/controller/rpi/noise.cpp",
-        "src/ipa/rpi/controller/rpi/saturation.cpp",
-        "src/ipa/rpi/controller/rpi/sdn.cpp",
-        "src/ipa/rpi/controller/rpi/sharpen.cpp",
-        "src/ipa/rpi/controller/rpi/tonemap.cpp",
-    ],
-    cflags: [
-        "-DLIBCAMERA_BASE_PRIVATE",
-        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
-        "-Wextra-semi",
-        "-Wnon-virtual-dtor",
-        "-Wthread-safety",
-        "-std=c++20",
-    ],
-    local_include_dirs: [
-        "include",
-        "meson_generated/include",
-        "meson_generated/include/libcamera",
-        "meson_generated/include/libcamera/ipa",
-        "src/ipa",
-        "src/ipa/rpi/controller",
-    ],
-    defaults: ["libcamera-rpi-defaults"],
-}
-
-cc_library_static {
-    name: "libcamera-rpi_src_ipa_rpi_common_librpi_ipa_common_a",
-    srcs: ["src/ipa/rpi/common/ipa_base.cpp"],
-    cflags: [
-        "-DLIBCAMERA_BASE_PRIVATE",
-        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
-        "-Wextra-semi",
-        "-Wnon-virtual-dtor",
-        "-Wthread-safety",
-        "-std=c++20",
-    ],
-    local_include_dirs: [
-        "include",
-        "meson_generated/include",
-        "meson_generated/include/libcamera",
-        "meson_generated/include/libcamera/ipa",
-        "src/ipa/rpi",
-        "src/ipa/rpi/common",
-    ],
-    defaults: ["libcamera-rpi-defaults"],
-}
-
-cc_library_static {
-    name: "libcamera-rpi_src_ipa_rpi_cam_helper_librpi_ipa_cam_helper_a",
-    srcs: [
-        "src/ipa/rpi/cam_helper/*.cpp",
-        "src/ipa/rpi/cam_helper/imx500_tensor_parser/imx500_tensor_parser.cpp",
-    ],
-    cflags: [
-        "-DLIBCAMERA_BASE_PRIVATE",
-        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
-        "-Wextra-semi",
-        "-Wnon-virtual-dtor",
-        "-Wthread-safety",
-        "-std=c++20",
-    ],
-    local_include_dirs: [
-        "include",
-        "meson_generated/include",
-        "meson_generated/include/libcamera",
-        "meson_generated/include/libcamera/ipa",
-        "src/ipa/rpi",
-        "src/ipa/rpi/cam_helper",
-    ],
     defaults: ["libcamera-rpi-defaults"],
 }
 
@@ -281,44 +186,6 @@ cc_library_static {
         "meson_generated/include/libcamera/ipa",
         "src/ipa/libipa",
     ],
-    defaults: ["libcamera-rpi-defaults"],
-}
-
-cc_library_shared {
-    name: "ipa_rpi_pisp",
-    srcs: ["src/ipa/rpi/pisp/pisp.cpp"],
-    cflags: [
-        "-DLIBCAMERA_BASE_PRIVATE",
-        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
-        "-Wextra-semi",
-        "-Wno-address-of-packed-member",
-        "-Wnon-virtual-dtor",
-        "-Wthread-safety",
-        "-std=c++20",
-    ],
-    shared_libs: [
-        "libcamera",
-        "libcamera-base",
-        "libpisp",
-    ],
-    static_libs: ["libcamera-rpi_src_ipa_libipa_libipa_a"],
-    whole_static_libs: [
-        "libcamera-rpi_src_ipa_rpi_cam_helper_librpi_ipa_cam_helper_a",
-        "libcamera-rpi_src_ipa_rpi_common_librpi_ipa_common_a",
-        "libcamera-rpi_src_ipa_rpi_controller_librpi_ipa_controller_a",
-    ],
-    local_include_dirs: [
-        "include",
-        "meson_generated/include",
-        "meson_generated/include/libcamera",
-        "meson_generated/include/libcamera/ipa",
-        "src/ipa",
-        "src/ipa/rpi",
-        "src/ipa/rpi/pisp",
-    ],
-    soc_specific: true,
-    relative_install_path: "libcamera/ipa",
-    header_libs: ["libpisp_headers"],
     defaults: ["libcamera-rpi-defaults"],
 }
 
@@ -349,7 +216,7 @@ cc_library_shared {
         "libcamera-base",
         "libexif",
         "libjpeg",
-        "libyuv_chromium",
+        "libyuv",
     ],
     static_libs: ["libcamera-rpi_src_android_libcamera_metadata_a"],
     local_include_dirs: [

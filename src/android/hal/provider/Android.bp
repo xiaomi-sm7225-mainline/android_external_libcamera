@@ -85,15 +85,16 @@ apex {
     ] + select(soong_config_variable("libcamera", "ipa"), {
         "pisp": ["ipa_rpi_pisp"],
         "vc4": ["ipa_rpi_vc4"],
+        "softisp": ["ipa_softisp"],
         default: [],
     }),
     prebuilts: [
         "android.hardware.camera.provider-V1-libcamera-service.rc",
         "android.hardware.camera.provider-V1-libcamera-service.xml",
-        "backend_default_config.json",
     ] + select(soong_config_variable("libcamera", "ipa"), {
         "pisp": ["libcamera-rpi-ipa_rpi_pisp_data"],
         "vc4": ["libcamera-rpi-ipa_rpi_vc4_data"],
+        "softisp": ["libcamera-ipa_softisp_data"],
         default: [],
     }),
 }
