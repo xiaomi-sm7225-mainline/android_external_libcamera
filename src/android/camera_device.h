@@ -49,6 +49,7 @@ public:
 	void flush();
 
 	unsigned int id() const { return id_; }
+	void setId(unsigned int id) { id_ = id; }
 	camera3_device_t *camera3Device() { return &camera3Device_; }
 	const CameraCapabilities *capabilities() const { return &capabilities_; }
 	const std::shared_ptr<libcamera::Camera> &camera() const { return camera_; }

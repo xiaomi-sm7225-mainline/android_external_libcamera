@@ -7,6 +7,8 @@
 
 #include "camera_hal_manager.h"
 
+#include <algorithm>
+
 #include <libcamera/base/log.h>
 
 #include <libcamera/camera.h>
@@ -69,7 +71,42 @@ int CameraHalManager::init()
 		return ret;
 	}
 
+	sortInternalCameras();
+
 	return 0;
+}
+
+/*
+ * The cameras present at startup are added in the order the pipeline
+ * handlers find them, which can depend on the order in which the sensor
+ * drivers probed. Number the internal ones in a stable order instead, back
+ * cameras first and then by libcamera camera ID, as applications expect
+ * camera 0 to be the main back camera. This runs before the callbacks are
+ * set, so no ID has been reported yet.
+ */
+void CameraHalManager::sortInternalCameras()
+{
+	MutexLocker locker(mutex_);
+
+	std::vector<CameraDevice *> internal;
+	for (const auto &camera : cameras_) {
+		if (camera->id() < firstExternalCameraId_)
+			internal.push_back(camera.get());
+	}
+
+	std::sort(internal.begin(), internal.end(),
+		  [](const CameraDevice *a, const CameraDevice *b) {
+			  bool aBack = a->facing() == CAMERA_FACING_BACK;
+			  bool bBack = b->facing() == CAMERA_FACING_BACK;
+			  if (aBack != bBack)
+				  return aBack;
+			  return a->camera()->id() < b->camera()->id();
+		  });
+
+	for (unsigned int i = 0; i < internal.size(); ++i) {
+		internal[i]->setId(i);
+		cameraIdsMap_[internal[i]->camera()->id()] = i;
+	}
 }
 
 std::tuple<CameraDevice *, int>
