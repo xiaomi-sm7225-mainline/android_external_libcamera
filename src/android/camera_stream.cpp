@@ -217,11 +217,19 @@ int CameraStream::process(Camera3RequestDescriptor::StreamBuffer *streamBuffer)
 		streamBuffer->fence.reset();
 	}
 
-	const StreamConfiguration &output =
-		camera3Stream_->format == HAL_PIXEL_FORMAT_BLOB ? configuration() : output_;
-	streamBuffer->dstBuffer = std::make_unique<CameraBuffer>(
-		*streamBuffer->camera3Buffer, output.pixelFormat, output.size,
-		PROT_READ | PROT_WRITE);
+	/*
+	 * A JPEG buffer is a byte array of the size given by
+	 * ANDROID_JPEG_MAX_SIZE, not an image of the capture format.
+	 */
+	if (camera3Stream_->format == HAL_PIXEL_FORMAT_BLOB)
+		streamBuffer->dstBuffer = std::make_unique<CameraBuffer>(
+			*streamBuffer->camera3Buffer, formats::R8,
+			Size(cameraDevice_->maxJpegBufferSize(), 1),
+			PROT_READ | PROT_WRITE);
+	else
+		streamBuffer->dstBuffer = std::make_unique<CameraBuffer>(
+			*streamBuffer->camera3Buffer, output_.pixelFormat,
+			output_.size, PROT_READ | PROT_WRITE);
 	if (!streamBuffer->dstBuffer->isValid()) {
 		LOG(HAL, Error) << "Failed to create destination buffer";
 		return -EINVAL;
