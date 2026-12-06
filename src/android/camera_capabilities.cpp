@@ -77,7 +77,7 @@ const std::map<int, const Camera3Format> camera3FormatsMap = {
 		}
 	}, {
 		HAL_PIXEL_FORMAT_YCbCr_420_888, {
-			{ formats::NV12, formats::NV21 },
+			{ formats::NV12, formats::NV21, formats::XBGR8888 },
 			true,
 			"YCbCr_420_888"
 		}
@@ -87,7 +87,7 @@ const std::map<int, const Camera3Format> camera3FormatsMap = {
 		 * usage flag. For now, copy the YCbCr_420 configuration.
 		 */
 		HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED, {
-			{ formats::NV12, formats::NV21 },
+			{ formats::NV12, formats::NV21, formats::XBGR8888 },
 			true,
 			"IMPLEMENTATION_DEFINED"
 		}
@@ -408,6 +408,7 @@ int CameraCapabilities::initialize(std::shared_ptr<Camera> camera,
 	orientation_ = orientation;
 	facing_ = facing;
 	rawStreamAvailable_ = false;
+	yuvFromRgb_ = false;
 	maxFrameDuration_ = 0;
 
 	/* Acquire the camera and initialize available stream configurations. */
@@ -634,12 +635,15 @@ int CameraCapabilities::initializeStreamConfigurations()
 			resolutions = initializeRawResolutions(mappedFormat);
 			break;
 
-		case PixelFormatInfo::ColourEncodingYUV:
 		case PixelFormatInfo::ColourEncodingRGB:
 			/*
-			 * We support enumerating RGB streams here to allow
-			 * mapping IMPLEMENTATION_DEFINED format to RGB.
+			 * Pipelines without YUV output, such as the simple
+			 * pipeline with the software ISP: the HAL converts
+			 * the RGB stream to the YUV formats Android expects.
 			 */
+			yuvFromRgb_ = true;
+			[[fallthrough]];
+		case PixelFormatInfo::ColourEncodingYUV:
 			resolutions = initializeYUVResolutions(mappedFormat,
 							       cameraResolutions);
 			break;
@@ -717,6 +721,9 @@ int CameraCapabilities::initializeStreamConfigurations()
 				res, androidFormat, minFrameDuration, maxFrameDuration,
 			});
 
+			if (yuvFromRgb_ && androidFormat == HAL_PIXEL_FORMAT_YCbCr_420_888)
+				rgbCaptureSizes_.push_back({ res, minFrameDuration });
+
 			/*
 			 * If the format is HAL_PIXEL_FORMAT_YCbCr_420_888
 			 * from which JPEG is produced, add an entry for
@@ -751,6 +758,20 @@ int CameraCapabilities::initializeStreamConfigurations()
 		 * encoder giving the maximum frame size required.
 		 */
 		maxJpegBufferSize_ = maxJpegSize.width * maxJpegSize.height * 1.5;
+	}
+
+	/*
+	 * Streams produced from RGB are scaled from the capture size picked by
+	 * rgbCaptureSize(), which may run faster than the stream size itself.
+	 */
+	if (yuvFromRgb_) {
+		for (auto &entry : streamConfigurations_) {
+			const Size capture = rgbCaptureSize(entry.resolution);
+			for (const auto &[size, duration] : rgbCaptureSizes_) {
+				if (size == capture)
+					entry.minFrameDurationNsec = duration;
+			}
+		}
 	}
 
 	LOG(HAL, Debug) << "Collected stream configuration map: ";
@@ -1485,6 +1506,33 @@ int CameraCapabilities::initializeStaticMetadata()
 }
 
 /* Translate Android format code to libcamera pixel format. */
+/*
+ * \brief Pick the RGB capture size for software-produced streams
+ * \param[in] size The largest stream size
+ *
+ * The capture size is the fastest supported size that covers \a size, the
+ * smallest one among equally fast sizes. Sensors may have slower modes at
+ * smaller sizes, which the pipeline would otherwise pick.
+ */
+Size CameraCapabilities::rgbCaptureSize(const Size &size) const
+{
+	const std::pair<Size, int64_t> *best = nullptr;
+
+	for (const auto &capture : rgbCaptureSizes_) {
+		if (capture.first.width < size.width ||
+		    capture.first.height < size.height)
+			continue;
+
+		if (!best || capture.second < best->second ||
+		    (capture.second == best->second &&
+		     capture.first.width * capture.first.height <
+			     best->first.width * best->first.height))
+			best = &capture;
+	}
+
+	return best ? best->first : size;
+}
+
 PixelFormat CameraCapabilities::toPixelFormat(int format) const
 {
 	auto it = formatsMap_.find(format);

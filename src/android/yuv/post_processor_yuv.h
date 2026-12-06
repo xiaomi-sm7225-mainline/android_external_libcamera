@@ -9,6 +9,8 @@
 
 #include "../post_processor.h"
 
+#include <vector>
+
 #include <libcamera/geometry.h>
 
 class PostProcessorYuv : public PostProcessor
@@ -21,6 +23,7 @@ public:
 	void process(Camera3RequestDescriptor::StreamBuffer *streamBuffer) override;
 
 private:
+	void processRgb(Camera3RequestDescriptor::StreamBuffer *streamBuffer);
 	bool isValidBuffers(const libcamera::FrameBuffer &source,
 			    const CameraBuffer &destination) const;
 	void calculateLengths(const libcamera::StreamConfiguration &inCfg,
@@ -32,4 +35,8 @@ private:
 	unsigned int destinationLength_[2] = {};
 	unsigned int sourceStride_[2] = {};
 	unsigned int destinationStride_[2] = {};
+
+	bool rgbSource_ = false;
+	unsigned int sourceOffset_ = 0;
+	std::vector<uint8_t> scaled_;
 };

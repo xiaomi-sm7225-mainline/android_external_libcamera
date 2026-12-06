@@ -560,6 +560,7 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 
 	/* First handle all non-MJPEG streams. */
 	camera3_stream_t *jpegStream = nullptr;
+	std::vector<camera3_stream_t *> softwareStreams;
 	for (unsigned int i = 0; i < stream_list->num_streams; ++i) {
 		camera3_stream_t *stream = stream_list->streams[i];
 		Size size(stream->width, stream->height);
@@ -592,6 +593,14 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 			return -EINVAL;
 		}
 #endif
+
+		/* All streams are produced in software from one RGB stream. */
+		if (capabilities_.yuvFromRgb()) {
+			stream->usage |= GRALLOC_USAGE_HW_CAMERA_WRITE |
+					 GRALLOC_USAGE_SW_WRITE_OFTEN;
+			softwareStreams.push_back(stream);
+			continue;
+		}
 
 		/* Defer handling of MJPEG streams until all others are known. */
 		if (stream->format == HAL_PIXEL_FORMAT_BLOB) {
@@ -638,6 +647,44 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 		streamConfig.streams = { { stream, CameraStream::Type::Direct } };
 		streamConfig.config.size = size;
 		streamConfig.config.pixelFormat = format;
+		streamConfigs.push_back(std::move(streamConfig));
+	}
+
+	/*
+	 * Capture at a size that covers the largest stream. The largest stream
+	 * (preferring a non-JPEG one) is post-processed from an internal
+	 * buffer, the others are mapped onto it.
+	 */
+	if (!softwareStreams.empty()) {
+		auto area = [](const camera3_stream_t *s) {
+			return s->width * s->height;
+		};
+		auto source = std::max_element(
+			softwareStreams.begin(), softwareStreams.end(),
+			[&](const camera3_stream_t *a, const camera3_stream_t *b) {
+				if (area(a) != area(b))
+					return area(a) < area(b);
+				return a->format != HAL_PIXEL_FORMAT_BLOB &&
+				       b->format == HAL_PIXEL_FORMAT_BLOB;
+			});
+		std::rotate(softwareStreams.begin(), source, source + 1);
+
+		Camera3StreamConfig streamConfig;
+		streamConfig.config.size = capabilities_.rgbCaptureSize(
+			Size(softwareStreams[0]->width, softwareStreams[0]->height));
+		streamConfig.config.pixelFormat =
+			capabilities_.toPixelFormat(HAL_PIXEL_FORMAT_YCbCr_420_888);
+		streamConfig.config.colorSpace = ColorSpace::Srgb;
+
+		std::unique_ptr<CameraConfiguration> defaults =
+			camera_->generateConfiguration({ StreamRole::Viewfinder });
+		if (defaults)
+			streamConfig.config.bufferCount = defaults->at(0).bufferCount;
+		for (camera3_stream_t *stream : softwareStreams)
+			streamConfig.streams.push_back(
+				{ stream, streamConfig.streams.empty()
+						  ? CameraStream::Type::Internal
+						  : CameraStream::Type::Mapped });
 		streamConfigs.push_back(std::move(streamConfig));
 	}
 
@@ -723,7 +770,8 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 			 * be used when constructing the subsequent mapped
 			 * streams.
 			 */
-			if (stream.type == CameraStream::Type::Direct)
+			if (stream.type == CameraStream::Type::Direct ||
+			    stream.type == CameraStream::Type::Internal)
 				sourceStream = &streams_.back();
 		}
 	}
@@ -1084,6 +1132,10 @@ int CameraDevice::processCaptureRequest(camera3_capture_request_t *camera3Reques
 		 * for this stream.
 		 */
 		FrameBuffer *frameBuffer = cameraStream->getBuffer();
+		if (!frameBuffer) {
+			LOG(HAL, Error) << "Failed to get an internal buffer";
+			return -ENOMEM;
+		}
 		buffer.internalBuffer = frameBuffer;
 
 		descriptor->request_->addBuffer(sourceStream->stream(),
@@ -1251,13 +1303,6 @@ void CameraDevice::requestComplete(Request *request)
 		if (ret) {
 			setBufferStatus(*buffer, Camera3RequestDescriptor::Status::Error);
 			descriptor->pendingStreamsToProcess_.erase(stream);
-
-			/*
-			 * If the framebuffer is internal to CameraStream return
-			 * it back now that we're done processing it.
-			 */
-			if (buffer->internalBuffer)
-				stream->putBuffer(buffer->internalBuffer);
 		}
 	}
 
@@ -1280,6 +1325,18 @@ void CameraDevice::requestComplete(Request *request)
  */
 void CameraDevice::completeDescriptor(Camera3RequestDescriptor *descriptor)
 {
+	/*
+	 * Return the internal buffers only once all streams of the request
+	 * are done, as several streams may be post-processed from one buffer.
+	 */
+	for (auto &buffer : descriptor->buffers_) {
+		if (!buffer.internalBuffer)
+			continue;
+
+		buffer.stream->putBuffer(buffer.internalBuffer);
+		buffer.internalBuffer = nullptr;
+	}
+
 	MutexLocker lock(descriptorsMutex_);
 	descriptor->complete_ = true;
 
@@ -1375,13 +1432,6 @@ void CameraDevice::streamProcessingComplete(Camera3RequestDescriptor::StreamBuff
 					    Camera3RequestDescriptor::Status status)
 {
 	setBufferStatus(*streamBuffer, status);
-
-	/*
-	 * If the framebuffer is internal to CameraStream return it back now
-	 * that we're done processing it.
-	 */
-	if (streamBuffer->internalBuffer)
-		streamBuffer->stream->putBuffer(streamBuffer->internalBuffer);
 
 	Camera3RequestDescriptor *request = streamBuffer->request;
 

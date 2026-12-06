@@ -33,6 +33,14 @@ private:
 	CameraDevice *const cameraDevice_;
 	std::unique_ptr<Encoder> encoder_;
 	libcamera::Size streamSize_;
+
+	/* Crop and downscale of an RGB source larger than the stream. */
+	EncoderLibJpeg rgbEncoder_;
+	bool scaleRgb_ = false;
+	libcamera::Size cropSize_;
+	unsigned int cropOffset_ = 0;
+	unsigned int sourceStride_ = 0;
+	std::vector<uint8_t> scaled_;
 	EncoderLibJpeg thumbnailEncoder_;
 	Thumbnailer thumbnailer_;
 };

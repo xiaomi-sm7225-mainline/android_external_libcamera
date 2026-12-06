@@ -30,6 +30,8 @@ public:
 
 	CameraMetadata *staticMetadata() const { return staticMetadata_.get(); }
 	libcamera::PixelFormat toPixelFormat(int format) const;
+	bool yuvFromRgb() const { return yuvFromRgb_; }
+	libcamera::Size rgbCaptureSize(const libcamera::Size &size) const;
 	unsigned int maxJpegBufferSize() const { return maxJpegBufferSize_; }
 
 	std::unique_ptr<CameraMetadata> requestTemplateManual() const;
@@ -71,6 +73,8 @@ private:
 	int facing_;
 	int orientation_;
 	bool rawStreamAvailable_;
+	bool yuvFromRgb_;
+	std::vector<std::pair<libcamera::Size, int64_t>> rgbCaptureSizes_;
 	int64_t maxFrameDuration_;
 	camera_metadata_enum_android_info_supported_hardware_level hwLevel_;
 	std::set<camera_metadata_enum_android_request_available_capabilities> capabilities_;

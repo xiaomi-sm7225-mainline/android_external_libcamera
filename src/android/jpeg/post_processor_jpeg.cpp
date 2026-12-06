@@ -23,6 +23,10 @@
 
 #include <libcamera/formats.h>
 
+#include <libyuv/scale_argb.h>
+
+#include "libcamera/internal/mapped_framebuffer.h"
+
 using namespace libcamera;
 using namespace std::chrono_literals;
 
@@ -36,7 +40,28 @@ PostProcessorJpeg::PostProcessorJpeg(CameraDevice *const device)
 int PostProcessorJpeg::configure(const StreamConfiguration &inCfg,
 				 const StreamConfiguration &outCfg)
 {
-	if (inCfg.size != outCfg.size) {
+	scaleRgb_ = inCfg.pixelFormat == formats::XBGR8888 &&
+		    inCfg.size != outCfg.size;
+	if (scaleRgb_) {
+		if (inCfg.size < outCfg.size) {
+			LOG(JPEG, Error) << "Up-scaling is not supported";
+			return -EINVAL;
+		}
+
+		cropSize_ = inCfg.size.boundedToAspectRatio(outCfg.size)
+				    .alignedDownTo(2, 2);
+		sourceStride_ = inCfg.stride;
+		cropOffset_ = ((inCfg.size.height - cropSize_.height) / 2 & ~1u) * inCfg.stride +
+			      ((inCfg.size.width - cropSize_.width) / 2 & ~1u) * 4;
+		scaled_.resize(outCfg.size.width * outCfg.size.height * 4);
+
+		StreamConfiguration scaledCfg = inCfg;
+		scaledCfg.size = outCfg.size;
+		scaledCfg.stride = outCfg.size.width * 4;
+		int ret = rgbEncoder_.configure(scaledCfg);
+		if (ret)
+			return ret;
+	} else if (inCfg.size != outCfg.size) {
 		LOG(JPEG, Error) << "Mismatch of input and output stream sizes";
 		return -EINVAL;
 	}
@@ -71,7 +96,7 @@ void PostProcessorJpeg::generateThumbnail(const FrameBuffer &source,
 
 	StreamConfiguration thCfg;
 	thCfg.size = targetSize;
-	thCfg.pixelFormat = thumbnailer_.pixelFormat();
+	thCfg.pixelFormat = formats::NV12;
 	int ret = thumbnailEncoder_.configure(thCfg);
 
 	if (!rawThumbnail.empty() && !ret) {
@@ -202,7 +227,27 @@ void PostProcessorJpeg::process(Camera3RequestDescriptor::StreamBuffer *streamBu
 	const uint8_t quality = ret ? *entry.data.u8 : 95;
 	resultMetadata->addEntry(ANDROID_JPEG_QUALITY, quality);
 
-	int jpeg_size = encoder_->encode(streamBuffer, exif.data(), quality);
+	int jpeg_size;
+	if (scaleRgb_) {
+		const MappedFrameBuffer frame(&source, MappedFrameBuffer::MapFlag::Read);
+		if (!frame.isValid()) {
+			LOG(JPEG, Error) << "Failed to map the source buffer";
+			processComplete.emit(streamBuffer, PostProcessor::Status::Error);
+			return;
+		}
+
+		libyuv::ARGBScale(frame.planes()[0].data() + cropOffset_, sourceStride_,
+				  cropSize_.width, cropSize_.height,
+				  scaled_.data(), streamSize_.width * 4,
+				  streamSize_.width, streamSize_.height,
+				  libyuv::FilterMode::kFilterBilinear);
+
+		jpeg_size = rgbEncoder_.encode({ { scaled_.data(), scaled_.size() } },
+					       destination->plane(0), exif.data(),
+					       quality);
+	} else {
+		jpeg_size = encoder_->encode(streamBuffer, exif.data(), quality);
+	}
 	if (jpeg_size < 0) {
 		LOG(JPEG, Error) << "Failed to encode stream image";
 		processComplete.emit(streamBuffer, PostProcessor::Status::Error);

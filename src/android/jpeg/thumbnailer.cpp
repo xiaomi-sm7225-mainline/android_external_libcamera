@@ -7,6 +7,9 @@
 
 #include "thumbnailer.h"
 
+#include <libyuv/convert_from_argb.h>
+#include <libyuv/scale_argb.h>
+
 #include <libcamera/base/log.h>
 
 #include <libcamera/formats.h>
@@ -27,7 +30,7 @@ void Thumbnailer::configure(const Size &sourceSize, PixelFormat pixelFormat)
 	sourceSize_ = sourceSize;
 	pixelFormat_ = pixelFormat;
 
-	if (pixelFormat_ != formats::NV12) {
+	if (pixelFormat_ != formats::NV12 && pixelFormat_ != formats::XBGR8888) {
 		LOG(Thumbnailer, Error)
 			<< "Failed to configure: Pixel Format "
 			<< pixelFormat_ << " unsupported.";
@@ -58,6 +61,19 @@ void Thumbnailer::createThumbnail(const FrameBuffer &source,
 	const unsigned int sh = sourceSize_.height;
 	const unsigned int tw = targetSize.width;
 	const unsigned int th = targetSize.height;
+
+	if (pixelFormat_ == formats::XBGR8888) {
+		std::vector<uint8_t> scaled(tw * th * 4);
+		libyuv::ARGBScale(frame.planes()[0].data(), sw * 4, sw, sh,
+				  scaled.data(), tw * 4, tw, th,
+				  libyuv::FilterMode::kFilterBox);
+
+		destination->resize(tw * th * 3 / 2);
+		libyuv::ABGRToNV12(scaled.data(), tw * 4,
+				   destination->data(), tw,
+				   destination->data() + tw * th, tw, tw, th);
+		return;
+	}
 
 	ASSERT(frame.planes().size() == 2);
 	ASSERT(tw % 2 == 0 && th % 2 == 0);

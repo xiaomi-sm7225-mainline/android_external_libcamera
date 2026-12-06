@@ -15,6 +15,8 @@
 
 #include <libcamera/formats.h>
 
+#include "libcamera/internal/formats.h"
+
 #ifdef HAVE_LIBJPEG
 #include "jpeg/post_processor_jpeg.h"
 #endif
@@ -94,7 +96,12 @@ int CameraStream::configure()
 		output.size.width = camera3Stream_->width;
 		output.size.height = camera3Stream_->height;
 
-		switch (outFormat) {
+		/* YUV streams produced from RGB are NV12 in gralloc. */
+		const PixelFormatInfo &info = PixelFormatInfo::info(outFormat);
+		if (info.colourEncoding == PixelFormatInfo::ColourEncodingRGB)
+			output.pixelFormat = formats::NV12;
+
+		switch (output.pixelFormat) {
 		case formats::NV12:
 			postProcessor_ = std::make_unique<PostProcessorYuv>();
 			break;
@@ -114,6 +121,8 @@ int CameraStream::configure()
 		if (ret)
 			return ret;
 
+		output_ = output;
+
 		worker_ = std::make_unique<PostProcessorWorker>(postProcessor_.get());
 		postProcessor_->processComplete.connect(
 			this, [&](Camera3RequestDescriptor::StreamBuffer *streamBuffer,
@@ -132,8 +141,27 @@ int CameraStream::configure()
 		worker_->start();
 	}
 
-	allocator_ = std::make_unique<PlatformFrameBufferAllocator>(cameraDevice_);
 	mutex_ = std::make_unique<Mutex>();
+	bufferAvailable_ = std::make_unique<ConditionVariable>();
+
+	/*
+	 * The RGB source of software-produced streams is not an Android
+	 * format: allocate it from the pipeline, which knows its layout.
+	 */
+	if (type_ == Type::Internal && cameraDevice_->capabilities()->yuvFromRgb()) {
+		sourceAllocator_ = std::make_unique<FrameBufferAllocator>(cameraDevice_->camera());
+		int ret = sourceAllocator_->allocate(stream());
+		if (ret < 0) {
+			LOG(HAL, Error) << "Failed to allocate source buffers";
+			return ret;
+		}
+
+		MutexLocker locker(*mutex_);
+		for (const auto &buffer : sourceAllocator_->buffers(stream()))
+			buffers_.push_back(buffer.get());
+	} else {
+		allocator_ = std::make_unique<PlatformFrameBufferAllocator>(cameraDevice_);
+	}
 
 	camera3Stream_->max_buffers = configuration().bufferCount;
 	// Android requires at least one buffer
@@ -189,7 +217,8 @@ int CameraStream::process(Camera3RequestDescriptor::StreamBuffer *streamBuffer)
 		streamBuffer->fence.reset();
 	}
 
-	const StreamConfiguration &output = configuration();
+	const StreamConfiguration &output =
+		camera3Stream_->format == HAL_PIXEL_FORMAT_BLOB ? configuration() : output_;
 	streamBuffer->dstBuffer = std::make_unique<CameraBuffer>(
 		*streamBuffer->camera3Buffer, output.pixelFormat, output.size,
 		PROT_READ | PROT_WRITE);
@@ -213,10 +242,29 @@ void CameraStream::flush()
 
 FrameBuffer *CameraStream::getBuffer()
 {
-	if (!allocator_)
-		return nullptr;
+	if (type_ == Type::Mapped && sourceStream_->sourceAllocator_)
+		return sourceStream_->getBuffer();
 
 	MutexLocker locker(*mutex_);
+
+	if (sourceAllocator_) {
+		/*
+		 * The pool is shared by all streams produced from it: wait for
+		 * an earlier request to return a buffer.
+		 */
+		using namespace std::chrono_literals;
+		if (!bufferAvailable_->wait_for(locker, 1s, [&]() LIBCAMERA_TSA_REQUIRES(*mutex_) {
+			    return !buffers_.empty();
+		    }))
+			return nullptr;
+
+		FrameBuffer *buffer = buffers_.back();
+		buffers_.pop_back();
+		return buffer;
+	}
+
+	if (!allocator_)
+		return nullptr;
 
 	if (buffers_.empty()) {
 		/*
@@ -243,12 +291,21 @@ FrameBuffer *CameraStream::getBuffer()
 
 void CameraStream::putBuffer(FrameBuffer *buffer)
 {
-	if (!allocator_)
+	if (type_ == Type::Mapped && sourceStream_->sourceAllocator_) {
+		sourceStream_->putBuffer(buffer);
+		return;
+	}
+
+	if (!allocator_ && !sourceAllocator_)
 		return;
 
-	MutexLocker locker(*mutex_);
+	{
+		MutexLocker locker(*mutex_);
+		buffers_.push_back(buffer);
+	}
 
-	buffers_.push_back(buffer);
+	if (sourceAllocator_)
+		bufferAvailable_->notify_one();
 }
 
 /**
