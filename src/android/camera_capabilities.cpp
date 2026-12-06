@@ -523,12 +523,17 @@ int CameraCapabilities::initializeStreamConfigurations()
 	/*
 	 * The Camera3 specification suggests adding 1/2 and 1/4 of the maximum
 	 * resolution.
+	 *
+	 * Align them down so that binned sensor modes can produce them: the
+	 * software ISP output is a few pixels smaller than its input, and
+	 * half of the maximum size is otherwise too large for the 2x2 binned
+	 * mode, which forces the full resolution mode.
 	 */
 	for (unsigned int divider = 2;; divider <<= 1) {
-		Size derivedSize{
+		Size derivedSize = Size{
 			maxRes.width / divider,
 			maxRes.height / divider,
-		};
+		}.alignedDownTo(8, 2);
 
 		if (derivedSize.width < 320 ||
 		    derivedSize.height < 240)
