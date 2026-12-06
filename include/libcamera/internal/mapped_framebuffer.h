@@ -7,8 +7,11 @@
 
 #pragma once
 
+#include <list>
+#include <memory>
 #include <span>
 #include <stdint.h>
+#include <sys/types.h>
 #include <vector>
 
 #include <libcamera/base/class.h>
@@ -58,5 +61,37 @@ public:
 };
 
 LIBCAMERA_FLAGS_ENABLE_OPERATORS(MappedFrameBuffer::MapFlag)
+
+class MappedFrameBufferCache
+{
+public:
+	MappedFrameBufferCache(MappedFrameBuffer::MapFlags flags,
+			       unsigned int maxEntries);
+
+	const MappedFrameBuffer *map(const FrameBuffer *buffer);
+	void clear();
+
+private:
+	LIBCAMERA_DISABLE_COPY(MappedFrameBufferCache)
+
+	struct PlaneKey {
+		dev_t dev;
+		ino_t ino;
+		unsigned int offset;
+		unsigned int length;
+
+		bool operator==(const PlaneKey &other) const = default;
+	};
+
+	struct Entry {
+		std::vector<PlaneKey> key;
+		std::unique_ptr<MappedFrameBuffer> mapped;
+	};
+
+	MappedFrameBuffer::MapFlags flags_;
+	unsigned int maxEntries_;
+	/* Most recently used first */
+	std::list<Entry> entries_;
+};
 
 } /* namespace libcamera */

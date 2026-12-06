@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <map>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <libcamera/base/log.h>
@@ -238,6 +239,77 @@ MappedFrameBuffer::MappedFrameBuffer(const FrameBuffer *buffer, MapFlags flags)
 
 		planes_.emplace_back(info.address + plane.offset, plane.length);
 	}
+}
+
+/**
+ * \class MappedFrameBufferCache
+ * \brief Keep the memory mappings of frame buffers across frames
+ *
+ * Mapping a frame buffer for every frame costs page table updates and page
+ * faults on all of its pages. This class keeps the mappings of the most
+ * recently used buffers. They are identified by the dmabufs of their planes,
+ * not by the FrameBuffer instances, which may be created per request. A
+ * cached mapping keeps its dmabufs alive, so their identity can't be reused
+ * while it is in the cache.
+ */
+
+/**
+ * \brief Construct a cache of frame buffer mappings
+ * \param[in] flags The mapping flags
+ * \param[in] maxEntries The maximum number of mappings to keep
+ */
+MappedFrameBufferCache::MappedFrameBufferCache(MappedFrameBuffer::MapFlags flags,
+					       unsigned int maxEntries)
+	: flags_(flags), maxEntries_(maxEntries)
+{
+}
+
+/**
+ * \brief Get the mapping of a frame buffer, mapping it if not cached
+ * \param[in] buffer The frame buffer
+ *
+ * The mapping stays valid until the next call to map() or clear().
+ *
+ * \return The mapping, or nullptr if the buffer can't be mapped
+ */
+const MappedFrameBuffer *MappedFrameBufferCache::map(const FrameBuffer *buffer)
+{
+	std::vector<PlaneKey> key;
+	key.reserve(buffer->planes().size());
+
+	for (const FrameBuffer::Plane &plane : buffer->planes()) {
+		struct stat st;
+
+		if (fstat(plane.fd.get(), &st))
+			return nullptr;
+
+		key.push_back({ st.st_dev, st.st_ino, plane.offset, plane.length });
+	}
+
+	auto it = std::find_if(entries_.begin(), entries_.end(),
+			       [&](const Entry &entry) { return entry.key == key; });
+	if (it != entries_.end()) {
+		entries_.splice(entries_.begin(), entries_, it);
+		return entries_.front().mapped.get();
+	}
+
+	auto mapped = std::make_unique<MappedFrameBuffer>(buffer, flags_);
+	if (!mapped->isValid())
+		return nullptr;
+
+	if (entries_.size() >= maxEntries_)
+		entries_.pop_back();
+
+	entries_.push_front({ std::move(key), std::move(mapped) });
+	return entries_.front().mapped.get();
+}
+
+/**
+ * \brief Unmap all the cached buffers
+ */
+void MappedFrameBufferCache::clear()
+{
+	entries_.clear();
 }
 
 } /* namespace libcamera */
