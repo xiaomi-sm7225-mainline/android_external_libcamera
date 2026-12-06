@@ -899,6 +899,18 @@ public:
 };
 REGISTER_CAMERA_SENSOR_HELPER("ov13858", CameraSensorHelperOv13858)
 
+class CameraSensorHelperOv16a1q : public CameraSensorHelper
+{
+public:
+	CameraSensorHelperOv16a1q()
+	{
+		/* Measured: 0x40 at 10bits. */
+		blackLevel_ = 4096;
+		gain_ = AnalogueGainLinear{ 1, 0, 0, 256 };
+	}
+};
+REGISTER_CAMERA_SENSOR_HELPER("ov16a1q", CameraSensorHelperOv16a1q)
+
 class CameraSensorHelperVd55g1 : public CameraSensorHelper
 {
 public:

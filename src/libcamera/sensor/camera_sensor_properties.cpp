@@ -413,6 +413,11 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
 				.hblankDelay = 1
 			},
 		} },
+		{ "ov16a1q", {
+			.unitCellSize = { 1008, 1008 },
+			.testPatternModes = {},
+			.sensorDelays = { },
+		} },
 		{ "ov2685", {
 			.unitCellSize = { 1750, 1750 },
 			.testPatternModes = {
