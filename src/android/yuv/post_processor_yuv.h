@@ -13,6 +13,8 @@
 
 #include <libcamera/geometry.h>
 
+#include "libcamera/internal/mapped_framebuffer.h"
+
 class PostProcessorYuv : public PostProcessor
 {
 public:
@@ -39,4 +41,7 @@ private:
 	bool rgbSource_ = false;
 	unsigned int sourceOffset_ = 0;
 	std::vector<uint8_t> scaled_;
+	libcamera::MappedFrameBufferCache sourceMaps_{
+		libcamera::MappedFrameBuffer::MapFlag::Read, 16
+	};
 };

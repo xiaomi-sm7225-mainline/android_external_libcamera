@@ -90,16 +90,16 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
 		return;
 	}
 
-	const MappedFrameBuffer sourceMapped(&source, MappedFrameBuffer::MapFlag::Read);
-	if (!sourceMapped.isValid()) {
+	const MappedFrameBuffer *sourceMapped = sourceMaps_.map(&source);
+	if (!sourceMapped) {
 		LOG(YUV, Error) << "Failed to mmap camera frame buffer";
 		processComplete.emit(streamBuffer, PostProcessor::Status::Error);
 		return;
 	}
 
-	int ret = libyuv::NV12Scale(sourceMapped.planes()[0].data(),
+	int ret = libyuv::NV12Scale(sourceMapped->planes()[0].data(),
 				    sourceStride_[0],
-				    sourceMapped.planes()[1].data(),
+				    sourceMapped->planes()[1].data(),
 				    sourceStride_[1],
 				    sourceSize_.width, sourceSize_.height,
 				    destination->plane(0).data(),
@@ -124,15 +124,14 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
  */
 void PostProcessorYuv::processRgb(Camera3RequestDescriptor::StreamBuffer *streamBuffer)
 {
-	const MappedFrameBuffer source(streamBuffer->srcBuffer,
-				       MappedFrameBuffer::MapFlag::Read);
-	if (!source.isValid()) {
+	const MappedFrameBuffer *source = sourceMaps_.map(streamBuffer->srcBuffer);
+	if (!source) {
 		LOG(YUV, Error) << "Failed to mmap camera frame buffer";
 		processComplete.emit(streamBuffer, PostProcessor::Status::Error);
 		return;
 	}
 
-	const uint8_t *rgb = source.planes()[0].data() + sourceOffset_;
+	const uint8_t *rgb = source->planes()[0].data() + sourceOffset_;
 	int rgbStride = sourceStride_[0];
 	const int width = destinationSize_.width;
 	const int height = destinationSize_.height;
