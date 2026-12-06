@@ -23,6 +23,7 @@
 #include <libcamera/fence.h>
 #include <libcamera/formats.h>
 #include <libcamera/geometry.h>
+#include <libcamera/orientation.h>
 #include <libcamera/property_ids.h>
 
 #include "system/graphics.h"
@@ -546,6 +547,15 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 		LOG(HAL, Error) << "Failed to generate camera configuration";
 		return -EINVAL;
 	}
+
+	/*
+	 * Android rotates the image itself from the sensor orientation: ask
+	 * for the native orientation, which needs no transform.
+	 */
+	const auto rotation = camera_->properties().get(properties::Rotation);
+	if (rotation)
+		config->orientation = orientationFromRotation(*rotation)
+					      .value_or(Orientation::Rotate0);
 
 	/*
 	 * Clear and remove any existing configuration from previous calls, and
